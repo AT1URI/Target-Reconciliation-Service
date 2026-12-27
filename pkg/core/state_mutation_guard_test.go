@@ -201,3 +201,43 @@ func TestStateMutationGuard_ConcurrentContention(t *testing.T) {
 		t.Errorf("expected exactly 1 worker to acquire exclusive lease, got %d", acquiredCount)
 	}
 }
+
+func TestStateMutationGuard_WhitespaceIDsAndCommitLeaseOwner(t *testing.T) {
+	t.Parallel()
+
+	guard := NewStateMutationGuard()
+	if _, err := guard.AcquireLease("   ", "owner-a", time.Second); err != ErrEmptyIdentifier {
+		t.Fatalf("expected ErrEmptyIdentifier on whitespace urn, got %v", err)
+	}
+	if err := guard.ReleaseLease("urn:x", "   "); err != ErrEmptyIdentifier {
+		t.Fatalf("expected ErrEmptyIdentifier on whitespace owner, got %v", err)
+	}
+	if _, err := guard.BeginMutation("urn:x", "  ", 0); err != ErrEmptyIdentifier {
+		t.Fatalf("expected ErrEmptyIdentifier on whitespace owner in BeginMutation, got %v", err)
+	}
+
+	urn := "urn:service:db:owner-check"
+	if _, err := guard.AcquireLease(urn, "owner-a", 15*time.Millisecond); err != nil {
+		t.Fatalf("acquire lease failed: %v", err)
+	}
+	mut, err := guard.BeginMutation(urn, "owner-a", 0)
+	if err != nil {
+		t.Fatalf("begin mutation failed: %v", err)
+	}
+	time.Sleep(25 * time.Millisecond)
+
+	newLease, err := guard.AcquireLease(urn, "owner-b", time.Second)
+	if err != nil {
+		t.Fatalf("owner-b re-acquire failed: %v", err)
+	}
+	if newLease.Generation != 0 {
+		t.Fatalf("expected owner-b lease generation 0, got %d", newLease.Generation)
+	}
+
+	if _, err := guard.CommitMutation(mut.MutationID); err != nil {
+		t.Fatalf("commit failed: %v", err)
+	}
+	if guard.leases[urn].Generation != 0 {
+		t.Errorf("expected owner-b lease generation unchanged (0), got %d", guard.leases[urn].Generation)
+	}
+}

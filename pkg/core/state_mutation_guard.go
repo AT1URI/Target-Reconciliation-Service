@@ -3,6 +3,7 @@ package core
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 )
@@ -72,6 +73,8 @@ func NewStateMutationGuard() *StateMutationGuard {
 // AcquireLease attempts to obtain an exclusive lease for a given URN.
 // If the caller already owns the lease, this extends the lease TTL (reentrant extension).
 func (g *StateMutationGuard) AcquireLease(urn, ownerID string, ttl time.Duration) (*LeaseLock, error) {
+	urn = strings.TrimSpace(urn)
+	ownerID = strings.TrimSpace(ownerID)
 	if urn == "" || ownerID == "" {
 		return nil, ErrEmptyIdentifier
 	}
@@ -110,6 +113,8 @@ func (g *StateMutationGuard) AcquireLease(urn, ownerID string, ttl time.Duration
 
 // ReleaseLease explicitly yields a held lease before expiration.
 func (g *StateMutationGuard) ReleaseLease(urn, ownerID string) error {
+	urn = strings.TrimSpace(urn)
+	ownerID = strings.TrimSpace(ownerID)
 	if urn == "" || ownerID == "" {
 		return ErrEmptyIdentifier
 	}
@@ -132,6 +137,11 @@ func (g *StateMutationGuard) ReleaseLease(urn, ownerID string) error {
 
 // BeginMutation creates a tracked pending mutation under optimistic concurrency check.
 func (g *StateMutationGuard) BeginMutation(urn, ownerID string, expectedGen uint64) (*MutationRecord, error) {
+	urn = strings.TrimSpace(urn)
+	ownerID = strings.TrimSpace(ownerID)
+	if urn == "" || ownerID == "" {
+		return nil, ErrEmptyIdentifier
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
@@ -177,9 +187,9 @@ func (g *StateMutationGuard) CommitMutation(mutationID string) (*MutationRecord,
 		return nil, fmt.Errorf("%w: status is %s", ErrInvalidMutation, rec.Status)
 	}
 
-	// Advance generation
+	// Advance generation; only update lease generation if the same owner still holds it.
 	g.generations[rec.URN] = rec.NewGen
-	if lease, ok := g.leases[rec.URN]; ok {
+	if lease, ok := g.leases[rec.URN]; ok && lease.OwnerID == rec.OwnerID {
 		lease.Generation = rec.NewGen
 	}
 
