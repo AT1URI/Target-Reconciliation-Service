@@ -1,6 +1,7 @@
 package core
 
 import (
+	"math"
 	"testing"
 )
 
@@ -116,5 +117,36 @@ func TestReconciliationHashGuard_MonotonicVersionRollback(t *testing.T) {
 	err := guard.ValidateReconciliationPlan(10, []ResourcePlanItem{{Action: ActionUpdate, Resource: resV4}}, "")
 	if err == nil {
 		t.Fatalf("expected monotonic version rollback error, got nil")
+	}
+}
+
+func TestReconciliationHashGuard_NaNThresholdAndTrimmedVersionCommit(t *testing.T) {
+	cfg := DefaultHashGuardConfig()
+	cfg.MaxDestructionThresholdPct = math.NaN()
+	guard := NewReconciliationHashGuard(cfg)
+
+	if guard.cfg.MaxDestructionThresholdPct != 20.0 {
+		t.Fatalf("expected default MaxDestructionThresholdPct 20.0 for NaN, got %v", guard.cfg.MaxDestructionThresholdPct)
+	}
+
+	resV3 := ReconciliationResource{
+		ResourceID: "  app/api  ",
+		Kind:       "Deployment",
+		Version:    3,
+	}
+	resV3.StateHash = ComputeDeterministicStateHash(resV3)
+	if err := guard.ValidateReconciliationPlan(10, []ResourcePlanItem{{Action: ActionCreate, Resource: resV3}}, ""); err != nil {
+		t.Fatalf("setup error: %v", err)
+	}
+
+	// Trimmed ID must still reject stale version 2.
+	resV2 := ReconciliationResource{
+		ResourceID: "app/api",
+		Kind:       "Deployment",
+		Version:    2,
+	}
+	resV2.StateHash = ComputeDeterministicStateHash(resV2)
+	if err := guard.ValidateReconciliationPlan(10, []ResourcePlanItem{{Action: ActionUpdate, Resource: resV2}}, ""); err == nil {
+		t.Fatalf("expected monotonic version rollback error for trimmed resource ID, got nil")
 	}
 }

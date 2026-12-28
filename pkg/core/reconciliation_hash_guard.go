@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"sync"
@@ -71,7 +72,8 @@ type ReconciliationHashGuard struct {
 
 // NewReconciliationHashGuard constructs a new guard instance.
 func NewReconciliationHashGuard(cfg HashGuardConfig) *ReconciliationHashGuard {
-	if cfg.MaxDestructionThresholdPct <= 0 || cfg.MaxDestructionThresholdPct > 100 {
+	if math.IsNaN(cfg.MaxDestructionThresholdPct) || math.IsInf(cfg.MaxDestructionThresholdPct, 0) ||
+		cfg.MaxDestructionThresholdPct <= 0 || cfg.MaxDestructionThresholdPct > 100 {
 		cfg.MaxDestructionThresholdPct = 20.0
 	}
 	if len(cfg.ProtectedPrefixes) == 0 {
@@ -168,12 +170,13 @@ func (g *ReconciliationHashGuard) ValidateReconciliationPlan(
 		return fmt.Errorf("%w: plan level digest mismatch", ErrReconciliationDigestMismatch)
 	}
 
-	// Commit applied versions
+	// Commit applied versions using trimmed resource IDs consistently with validation.
 	for _, item := range plan {
+		rID := strings.TrimSpace(item.Resource.ResourceID)
 		if item.Action == ActionDelete {
-			delete(g.appliedVersions, item.Resource.ResourceID)
+			delete(g.appliedVersions, rID)
 		} else {
-			g.appliedVersions[item.Resource.ResourceID] = item.Resource.Version
+			g.appliedVersions[rID] = item.Resource.Version
 		}
 	}
 
