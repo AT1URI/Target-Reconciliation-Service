@@ -128,3 +128,25 @@ func TestReconcilerDeadlockSentinel_ConcurrentDisjointAccess(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestReconcilerDeadlockSentinel_RejectsWhitespaceWorkerAndTargets(t *testing.T) {
+	sentinel := NewReconcilerDeadlockSentinel(5 * time.Second)
+
+	if err := sentinel.AcquireLocks("   ", []string{"t1"}, 50*time.Millisecond); !errors.Is(err, ErrInvalidWorkerOrTargets) {
+		t.Fatalf("expected ErrInvalidWorkerOrTargets for whitespace workerID, got %v", err)
+	}
+	if err := sentinel.AcquireLocks("w1", []string{"t1", "   "}, 50*time.Millisecond); !errors.Is(err, ErrInvalidWorkerOrTargets) {
+		t.Fatalf("expected ErrInvalidWorkerOrTargets for whitespace targetID, got %v", err)
+	}
+
+	if err := sentinel.AcquireLocks("  w1  ", []string{"  t1  "}, 50*time.Millisecond); err != nil {
+		t.Fatalf("expected trimmed acquire to succeed, got %v", err)
+	}
+	sentinel.ReleaseLocks("w1", []string{"t1"})
+
+	sentinel.mu.Lock()
+	defer sentinel.mu.Unlock()
+	if len(sentinel.locks) != 0 {
+		t.Fatalf("expected all locks released after trimmed ReleaseLocks, got %d", len(sentinel.locks))
+	}
+}
