@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -88,13 +89,20 @@ func (s *ReconcilerDeadlockSentinel) detectCycle(workerID, waitingOnTarget strin
 // AcquireLocks atomically acquires all specified target locks in canonical sorted order,
 // blocking circular wait cycles before they occur.
 func (s *ReconcilerDeadlockSentinel) AcquireLocks(workerID string, targetIDs []string, timeout time.Duration) error {
+	workerID = strings.TrimSpace(workerID)
 	if workerID == "" || len(targetIDs) == 0 {
 		return ErrInvalidWorkerOrTargets
 	}
 
-	// 1. Enforce canonical ordering (lexicographical sorting) to eliminate inverted acquisition deadlocks
+	// 1. Trim, validate, and enforce canonical ordering (lexicographical sorting)
 	sortedTargets := make([]string, len(targetIDs))
-	copy(sortedTargets, targetIDs)
+	for i, raw := range targetIDs {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			return ErrInvalidWorkerOrTargets
+		}
+		sortedTargets[i] = trimmed
+	}
 	sort.Strings(sortedTargets)
 
 	// Deduplicate targets
@@ -183,10 +191,20 @@ func (s *ReconcilerDeadlockSentinel) AcquireLocks(workerID string, targetIDs []s
 
 // ReleaseLocks releases specified locks held by worker.
 func (s *ReconcilerDeadlockSentinel) ReleaseLocks(workerID string, targetIDs []string) {
+	workerID = strings.TrimSpace(workerID)
+	if workerID == "" {
+		return
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	for _, target := range targetIDs {
+	releaseMap := make(map[string]bool, len(targetIDs))
+	for _, raw := range targetIDs {
+		target := strings.TrimSpace(raw)
+		if target == "" {
+			continue
+		}
+		releaseMap[target] = true
 		if entry, exists := s.locks[target]; exists && entry.holderWorkerID == workerID {
 			delete(s.locks, target)
 		}
@@ -194,10 +212,6 @@ func (s *ReconcilerDeadlockSentinel) ReleaseLocks(workerID string, targetIDs []s
 
 	// Remove from heldBy
 	var remaining []string
-	releaseMap := make(map[string]bool)
-	for _, t := range targetIDs {
-		releaseMap[t] = true
-	}
 	for _, t := range s.heldBy[workerID] {
 		if !releaseMap[t] {
 			remaining = append(remaining, t)
