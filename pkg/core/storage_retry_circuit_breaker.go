@@ -130,6 +130,19 @@ func (b *StorageRetryCircuitBreaker) ExecuteTransaction(
 	attempts := 0
 	var lastErr error
 
+	if txFn == nil {
+		b.onFailure(curTime)
+		return StorageExecutionResult{
+			Key:          key,
+			Attempts:     0,
+			IsDegraded:   true,
+			TripReason:   "NIL_TRANSACTION_FN",
+			CircuitState: b.GetState(curTime),
+			Duration:     time.Since(startTime),
+		}
+	}
+
+retryLoop:
 	for attempts < b.config.MaxRetries {
 		attempts++
 
@@ -159,11 +172,15 @@ func (b *StorageRetryCircuitBreaker) ExecuteTransaction(
 		sleepDur := time.Duration(math.Min(backoff, float64(b.config.MaxBackoff)))
 
 		if attempts < b.config.MaxRetries {
+			if ctx == nil {
+				time.Sleep(sleepDur)
+				continue
+			}
 			select {
 			case <-time.After(sleepDur):
 			case <-ctx.Done():
 				lastErr = ctx.Err()
-				break
+				break retryLoop
 			}
 		}
 	}
