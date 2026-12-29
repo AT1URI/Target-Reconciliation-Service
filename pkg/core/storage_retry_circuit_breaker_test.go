@@ -112,3 +112,39 @@ func TestStorageRetryCircuitBreaker_RecoveryLifecycle(t *testing.T) {
 		t.Fatalf("expected state CLOSED after probe, got %s", breaker.GetState(tHalf))
 	}
 }
+
+func TestStorageRetryCircuitBreaker_NilCtxAndCancelBreak(t *testing.T) {
+	cfg := StorageBreakerConfig{
+		MaxRetries:       3,
+		InitialBackoff:   5 * time.Millisecond,
+		FailureThreshold: 3,
+		RecoveryTimeout:  100 * time.Millisecond,
+	}
+	breaker := NewStorageRetryCircuitBreaker(cfg)
+
+	// Nil context must not panic during retry backoff.
+	resNil := breaker.ExecuteTransaction(nil, "k-nil", func() error {
+		return errors.New("transient error")
+	})
+	if !resNil.IsDegraded || resNil.Attempts != 3 {
+		t.Fatalf("expected 3 attempts with nil ctx, got %+v", resNil)
+	}
+
+	// Context cancelled during backoff must break out of retry loop immediately.
+	ctx, cancel := context.WithCancel(context.Background())
+	calls := 0
+	resCancel := breaker.ExecuteTransaction(ctx, "k-cancel", func() error {
+		calls++
+		cancel()
+		return errors.New("transient error")
+	})
+	if !resCancel.IsDegraded || calls != 1 {
+		t.Fatalf("expected retry loop to exit after cancellation (calls=1), got calls=%d res=%+v", calls, resCancel)
+	}
+
+	// Nil txFn must fail cleanly without panicking.
+	resNilFn := breaker.ExecuteTransaction(context.Background(), "k-nilfn", nil)
+	if !resNilFn.IsDegraded || resNilFn.TripReason != "NIL_TRANSACTION_FN" {
+		t.Fatalf("expected NIL_TRANSACTION_FN, got %+v", resNilFn)
+	}
+}
