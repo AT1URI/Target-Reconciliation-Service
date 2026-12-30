@@ -135,6 +135,18 @@ func (cb *ConsensusLeaseCircuitBreaker) ExecuteWithFallback(
 		}
 	}
 
+	if remoteSyncFn == nil {
+		cb.recordFailure(now)
+		return ConsensusExecutionResult{
+			Targets:      localSnapshot,
+			IsDegraded:   true,
+			State:        cb.GetState(now),
+			FallbackMode: "LOCAL_READONLY_SNAPSHOT",
+			ErrorReason:  "remote sync function cannot be nil",
+			Duration:     0,
+		}
+	}
+
 	start := cb.cfg.NowFunc()
 
 	type syncRes struct {
@@ -156,7 +168,7 @@ func (cb *ConsensusLeaseCircuitBreaker) ExecuteWithFallback(
 			return ConsensusExecutionResult{
 				Targets:      localSnapshot,
 				IsDegraded:   true,
-				State:        cb.state,
+				State:        cb.GetState(now),
 				FallbackMode: "LOCAL_READONLY_SNAPSHOT",
 				ErrorReason:  res.err.Error(),
 				Duration:     dur,
@@ -167,7 +179,7 @@ func (cb *ConsensusLeaseCircuitBreaker) ExecuteWithFallback(
 		return ConsensusExecutionResult{
 			Targets:    res.targets,
 			IsDegraded: false,
-			State:      cb.state,
+			State:      cb.GetState(now),
 			Duration:   dur,
 		}
 
@@ -177,7 +189,7 @@ func (cb *ConsensusLeaseCircuitBreaker) ExecuteWithFallback(
 		return ConsensusExecutionResult{
 			Targets:      localSnapshot,
 			IsDegraded:   true,
-			State:        cb.state,
+			State:        cb.GetState(now),
 			FallbackMode: "LOCAL_READONLY_SNAPSHOT",
 			ErrorReason:  ErrLeaseTimeout.Error(),
 			Duration:     dur,
