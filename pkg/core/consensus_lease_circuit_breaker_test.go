@@ -101,3 +101,18 @@ func TestConsensusLeaseCircuitBreaker_FallbackOnTimeoutAndTripping(t *testing.T)
 		t.Fatalf("circuit should return to StateClosed, got %v", cb.GetState(now))
 	}
 }
+
+func TestConsensusLeaseCircuitBreaker_NilRemoteSyncFn(t *testing.T) {
+	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
+	cfg := DefaultConsensusLeaseCircuitBreakerConfig()
+	cfg.FailureThreshold = 1
+	cfg.NowFunc = func() time.Time { return now }
+
+	cb := NewConsensusLeaseCircuitBreaker(cfg)
+	local := []ReconciliationTarget{{ID: "cached-1", State: "DEGRADED"}}
+
+	res := cb.ExecuteWithFallback(local, nil)
+	if !res.IsDegraded || res.State != StateOpen {
+		t.Fatalf("expected degraded OPEN state on nil remoteSyncFn, got %+v", res)
+	}
+}
