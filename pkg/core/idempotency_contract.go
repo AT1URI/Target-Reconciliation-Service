@@ -2,6 +2,7 @@ package core
 
 import (
 	"errors"
+	"strings"
 	"sync"
 	"time"
 )
@@ -39,6 +40,7 @@ func NewIdempotencyContract(ttl time.Duration) *IdempotencyContract {
 // Acquire checks and reserves an idempotency key for a payload hash.
 // Returns (alreadyCompleted, error).
 func (c *IdempotencyContract) Acquire(key string, payloadHash string, now time.Time) (bool, error) {
+	key = strings.TrimSpace(key)
 	if key == "" {
 		return false, ErrMissingIdempotencyKey
 	}
@@ -68,10 +70,41 @@ func (c *IdempotencyContract) Acquire(key string, payloadHash string, now time.T
 
 // Complete marks an in-flight idempotency key as completed.
 func (c *IdempotencyContract) Complete(key string) {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if rec, exists := c.records[key]; exists {
 		rec.Completed = true
 		c.records[key] = rec
 	}
+}
+
+// Release removes an uncompleted in-flight idempotency key so callers can retry cleanly.
+func (c *IdempotencyContract) Release(key string) {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if rec, exists := c.records[key]; exists && !rec.Completed {
+		delete(c.records, key)
+	}
+}
+
+// PruneExpired deletes all records whose TTL has elapsed relative to now.
+func (c *IdempotencyContract) PruneExpired(now time.Time) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	pruned := 0
+	for k, rec := range c.records {
+		if !now.Before(rec.ExpiresAt) {
+			delete(c.records, k)
+			pruned++
+		}
+	}
+	return pruned
 }
