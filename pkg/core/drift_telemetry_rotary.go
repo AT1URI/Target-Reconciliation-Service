@@ -2,6 +2,7 @@ package core
 
 import (
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -42,12 +43,18 @@ func NewDriftTelemetryRotary(capacity int) *DriftTelemetryRotary {
 	}
 }
 
-// Record stores a drift scan observation.
+// Record stores a drift scan observation, clamping negative values to zero.
 func (r *DriftTelemetryRotary) Record(group string, drifted int, scanMs int64) {
+	if drifted < 0 {
+		drifted = 0
+	}
+	if scanMs < 0 {
+		scanMs = 0
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.buffer[r.head] = DriftSample{
-		ResourceGroup: group,
+		ResourceGroup: strings.TrimSpace(group),
 		DriftedCount:  drifted,
 		ScanMillis:    scanMs,
 		Timestamp:     time.Now(),
@@ -56,6 +63,14 @@ func (r *DriftTelemetryRotary) Record(group string, drifted int, scanMs int64) {
 	if r.count < r.capacity {
 		r.count++
 	}
+}
+
+// Reset clears all buffered drift samples.
+func (r *DriftTelemetryRotary) Reset() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.head = 0
+	r.count = 0
 }
 
 // GetSummary computes drift totals and scan latency quantiles.
