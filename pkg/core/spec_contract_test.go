@@ -118,3 +118,25 @@ func TestValidateTargetSpec_ComputeFormat(t *testing.T) {
 		t.Errorf("missing cpu/memory errors: cpu=%v, mem=%v", hasCPU, hasMem)
 	}
 }
+
+func TestValidateTargetSpec_WhitespaceURNAndDeterministicErrors(t *testing.T) {
+	blank := ValidateTargetSpec(TargetResourceSpec{URN: "   ", Kind: "deployment"})
+	if blank.Valid || len(blank.Errors) != 1 || blank.Errors[0].Code != "REQUIRED_FIELD" {
+		t.Fatalf("expected REQUIRED_FIELD for whitespace URN, got %+v", blank.Errors)
+	}
+
+	spec := TargetResourceSpec{
+		URN:    "  urn:cloud:deployment:prod/web  ",
+		Kind:   "deployment",
+		CPU:    " 250m ",
+		Memory: " 512Mi ",
+		Labels: map[string]string{"BAD_Z": "1", "BAD_A": "2"},
+	}
+	report := ValidateTargetSpec(spec)
+	if len(report.Errors) != 2 {
+		t.Fatalf("expected 2 label errors, got %+v", report.Errors)
+	}
+	if report.Errors[0].Field != "labels[BAD_A]" || report.Errors[1].Field != "labels[BAD_Z]" {
+		t.Fatalf("expected deterministic sorted label error order, got %+v", report.Errors)
+	}
+}

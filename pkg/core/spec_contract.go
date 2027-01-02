@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -74,17 +75,18 @@ func ValidateTargetSpec(spec TargetResourceSpec) ContractReport {
 	}
 
 	// 1. URN Validation
-	if spec.URN == "" {
+	trimmedURN := strings.TrimSpace(spec.URN)
+	if trimmedURN == "" {
 		report.Errors = append(report.Errors, ContractError{
 			Field:   "urn",
 			Code:    "REQUIRED_FIELD",
 			Message: "Resource URN is mandatory",
 		})
-	} else if !urnRegex.MatchString(spec.URN) {
+	} else if !urnRegex.MatchString(trimmedURN) {
 		report.Errors = append(report.Errors, ContractError{
 			Field:   "urn",
 			Code:    "INVALID_FORMAT",
-			Message: fmt.Sprintf("URN '%s' must match pattern urn:<domain>:<kind>:<namespace>/<name>", spec.URN),
+			Message: fmt.Sprintf("URN '%s' must match pattern urn:<domain>:<kind>:<namespace>/<name>", trimmedURN),
 		})
 	}
 
@@ -114,18 +116,20 @@ func ValidateTargetSpec(spec TargetResourceSpec) ContractReport {
 	}
 
 	// 4. Compute Resource Syntax (CPU & Memory)
-	if spec.CPU != "" && !cpuRegex.MatchString(spec.CPU) {
+	trimmedCPU := strings.TrimSpace(spec.CPU)
+	if trimmedCPU != "" && !cpuRegex.MatchString(trimmedCPU) {
 		report.Errors = append(report.Errors, ContractError{
 			Field:   "cpu",
 			Code:    "INVALID_CPU_FORMAT",
-			Message: fmt.Sprintf("CPU '%s' must be valid quantity (e.g., 500m, 2, 0.5)", spec.CPU),
+			Message: fmt.Sprintf("CPU '%s' must be valid quantity (e.g., 500m, 2, 0.5)", trimmedCPU),
 		})
 	}
-	if spec.Memory != "" && !memoryRegex.MatchString(spec.Memory) {
+	trimmedMem := strings.TrimSpace(spec.Memory)
+	if trimmedMem != "" && !memoryRegex.MatchString(trimmedMem) {
 		report.Errors = append(report.Errors, ContractError{
 			Field:   "memory",
 			Code:    "INVALID_MEMORY_FORMAT",
-			Message: fmt.Sprintf("Memory '%s' must be valid quantity (e.g., 512Mi, 2Gi)", spec.Memory),
+			Message: fmt.Sprintf("Memory '%s' must be valid quantity (e.g., 512Mi, 2Gi)", trimmedMem),
 		})
 	}
 
@@ -137,7 +141,13 @@ func ValidateTargetSpec(spec TargetResourceSpec) ContractReport {
 			Message: fmt.Sprintf("Labels map contains %d entries, exceeding maximum limit of 64", len(spec.Labels)),
 		})
 	} else {
-		for k, v := range spec.Labels {
+		labelKeys := make([]string, 0, len(spec.Labels))
+		for k := range spec.Labels {
+			labelKeys = append(labelKeys, k)
+		}
+		sort.Strings(labelKeys)
+		for _, k := range labelKeys {
+			v := spec.Labels[k]
 			if len(k) > 63 || !dnsLabelRegex.MatchString(k) {
 				report.Errors = append(report.Errors, ContractError{
 					Field:   fmt.Sprintf("labels[%s]", k),
@@ -163,7 +173,13 @@ func ValidateTargetSpec(spec TargetResourceSpec) ContractReport {
 			Message: fmt.Sprintf("Env map contains %d entries, exceeding limit of 128", len(spec.Env)),
 		})
 	} else {
-		for k, v := range spec.Env {
+		envKeys := make([]string, 0, len(spec.Env))
+		for k := range spec.Env {
+			envKeys = append(envKeys, k)
+		}
+		sort.Strings(envKeys)
+		for _, k := range envKeys {
+			v := spec.Env[k]
 			if !envNameRegex.MatchString(k) {
 				report.Errors = append(report.Errors, ContractError{
 					Field:   fmt.Sprintf("env[%s]", k),
